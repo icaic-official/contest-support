@@ -31,6 +31,8 @@ import { Calendar } from "@/connected/Calendar";
 import { calendarKey } from "@/connected/calendarModel";
 import { ContestAwardsPanel } from "@/connected/ContestAwards";
 import { ContestPicker } from "@/connected/ContestPicker";
+import { canClaimIssues } from "@/connected/issueNotifications";
+import { IssueNotificationRow } from "@/connected/NotificationToggle";
 import { PictureEditor } from "@/connected/PictureEditor";
 import type { ShellProps } from "@/connected/shell";
 import { searchTeams, unresolvedCount } from "@/connected/teamSearch";
@@ -661,6 +663,11 @@ export function MeTab(props: PhoneTabProps & { onSessionChange: () => void }) {
             </div>
           </div>
         </fieldset>
+        {canClaimIssues(state) && (
+          <div className="p-3">
+            <IssueNotificationRow />
+          </div>
+        )}
         <a
           className={rowClass}
           href={documentationUrl}

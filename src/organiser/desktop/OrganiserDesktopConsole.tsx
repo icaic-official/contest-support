@@ -18,6 +18,7 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { inlineActionReturnsToList } from "@/connected/hooks/inlineAction";
+import { canClaimIssues } from "@/connected/issueNotifications";
 import { useNow } from "@/connected/hooks/useNow";
 import { useTeamSelection } from "@/connected/hooks/useTeamSelection";
 import type { WorkflowState } from "@/connected/hooks/useWorkflowState";
@@ -377,6 +378,7 @@ export function OrganiserDesktopConsole({
                   accountPage ? "My account" : consolePageLabels[currentPage]
                 }
                 connected={data.connected}
+                canClaim={canClaimIssues(state)}
                 collapsed={collapsed}
                 onToggleSidebar={toggleSidebar}
                 onOpenPalette={() => setPaletteOpen(true)}

@@ -3,6 +3,7 @@ import { useMediaQuery } from "@/connected/hooks/useMediaQuery";
 import { useWorkflowState } from "@/connected/hooks/useWorkflowState";
 import type { ShellProps } from "@/connected/shell";
 import { loadDesktopConsole, loadPhoneApp, organiserDesktopQuery } from "./layouts";
+import { useNewIssueNotifications } from "./useNewIssueNotifications";
 
 // A phone never downloads the desktop console, and a laptop never downloads the phone app.
 const OrganiserDesktopConsole = lazy(() =>
@@ -20,6 +21,7 @@ const OrganiserPhoneApp = lazy(() =>
  */
 export function OrganiserApp(props: ShellProps) {
   const workflow = useWorkflowState(props.data);
+  useNewIssueNotifications(props.data, workflow.selectIssue);
   const desktop = useMediaQuery(organiserDesktopQuery);
   return desktop ? (
     <OrganiserDesktopConsole shell={props} workflow={workflow} />

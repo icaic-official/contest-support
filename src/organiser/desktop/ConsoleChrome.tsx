@@ -44,6 +44,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { IssueNotificationButton } from "@/connected/NotificationToggle";
 import type { SessionData } from "@/connected/hooks/useSessionSnapshot";
 import type { Issue, Membership, Snapshot } from "@/connected/model";
 import { searchTeams, unresolvedLabel } from "@/connected/teamSearch";
@@ -396,6 +397,7 @@ export function ConsoleTopBar({
   sessionName,
   pageLabel,
   connected,
+  canClaim,
   collapsed,
   onToggleSidebar,
   onOpenPalette,
@@ -403,6 +405,7 @@ export function ConsoleTopBar({
   sessionName: string;
   pageLabel: string;
   connected: boolean;
+  canClaim: boolean;
   collapsed: boolean;
   onToggleSidebar: () => void;
   onOpenPalette: () => void;
@@ -452,6 +455,7 @@ export function ConsoleTopBar({
       <span className="rounded-full border px-2.5 py-1">
         <ConnectionBadge connected={connected} />
       </span>
+      {canClaim && <IssueNotificationButton />}
       <ThemeToggle />
     </header>
   );

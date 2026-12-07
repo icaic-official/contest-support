@@ -59,8 +59,12 @@ export function withSecurityHeaders(response: Response, requestUrl: string): Res
   const secured = new Response(response.body, response);
   for (const [name, value] of Object.entries(baseSecurityHeaders)) secured.headers.set(name, value);
   const html = secured.headers.get('Content-Type')?.toLowerCase().startsWith('text/html') ?? false;
-  if ((response.ok || response.status === 304) && !html && hashedAssetPath.test(new URL(requestUrl).pathname)) {
+  const pathname = new URL(requestUrl).pathname;
+  if ((response.ok || response.status === 304) && !html && hashedAssetPath.test(pathname)) {
     secured.headers.set('Cache-Control', immutableCacheControl);
+  }
+  if (pathname === '/sw.js' && response.ok) {
+    secured.headers.set('Cache-Control', 'no-cache');
   }
   if (html) {
     secured.headers.set('Content-Security-Policy', contentSecurityPolicy(new URL(requestUrl).origin));

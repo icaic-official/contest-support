@@ -12,6 +12,7 @@ import type { R2AvatarService } from './avatars';
 import type { D1ContestAwardService } from './contestAwards';
 import type { D1ContestRecordService } from './contestRecord';
 import type { D1ManageService } from './manage';
+import { PushValidationError, type D1PushService } from './push';
 import { d1ErrorFields, logEvent, requestFields } from './log';
 import { baseSecurityHeaders } from './securityHeaders';
 
@@ -38,6 +39,14 @@ const announcementImageSchema = z.discriminatedUnion('action', [
 ]);
 const avatarCommandSchema = z.strictObject({ action: z.literal('remove') });
 const avatarPathSchema = z.tuple([uuid, uuid]);
+const pushSubscribeSchema = z.strictObject({
+  endpoint: z.string().min(1).max(2048),
+  p256dh: z.string().min(1).max(256),
+  auth: z.string().min(1).max(256),
+});
+const pushUnsubscribeSchema = z.strictObject({
+  endpoint: z.string().min(1).max(2048),
+});
 // Announcement text can use 10,000 characters of up to four bytes each.
 const announcementBodyLimit = 65_536;
 // A management command can add 300 entrants with their usernames in one request.
@@ -74,6 +83,8 @@ export interface ApplicationHttpServices {
   announcements: Pick<D1AnnouncementService, 'snapshot' | 'execute'>;
   announcementImages: Pick<R2AnnouncementImageService, 'begin' | 'upload' | 'finish' | 'remove' | 'download'>;
   avatars: Pick<R2AvatarService, 'list' | 'upload' | 'remove' | 'download'>;
+  push?: Pick<D1PushService, 'publicKey' | 'subscribe' | 'unsubscribe'>;
+  onNewIssue?: (sessionId: string, issueId: string, reporterAccountId: string) => void;
   connect(request: Request, caller: Caller, sessionId: string): Promise<Response>;
 }
 
@@ -122,6 +133,9 @@ export function createApplicationHandler(services: ApplicationHttpServices, orig
         }
         if (url.pathname === '/api/avatars') {
           return privateJson(await services.avatars.list(caller, uuid.parse(url.searchParams.get('sessionId'))));
+        }
+        if (url.pathname === '/api/push/key' && services.push) {
+          return privateJson(await services.push.publicKey());
         }
         if (url.pathname.startsWith('/api/avatar/')) {
           const [sessionId, avatarId] = avatarPathSchema.parse(url.pathname.slice('/api/avatar/'.length).split('/'));
@@ -175,6 +189,10 @@ export function createApplicationHandler(services: ApplicationHttpServices, orig
           (phase, error) => logEvent('error', 'workflow.failed', { ...requestFields(request), status: 503, phase, error, ...d1ErrorFields(error) }));
         if (result.outcome === 'rejected') return privateJson(result, 409);
         if (result.outcome !== 'committed') return privateJson(withRequestId(request, result), 503);
+        const cmd = parsed.data.command;
+        if (cmd !== null && typeof cmd === 'object' && 'type' in cmd && cmd.type === 'submit') {
+          services.onNewIssue?.(parsed.data.sessionId, result.issueId, caller.accountId);
+        }
         // The commit is final. A failed read must not turn it into an error, so the client reads again.
         let snapshot: Awaited<ReturnType<ApplicationHttpServices['application']['snapshot']>> | undefined;
         try { snapshot = await services.application.snapshot(caller, parsed.data.sessionId); } catch { /* The client reads again. */ }
@@ -220,6 +238,14 @@ export function createApplicationHandler(services: ApplicationHttpServices, orig
         await services.avatars.remove(caller);
         return privateJson({});
       }
+      if (url.pathname === '/api/push/subscribe' && services.push) {
+        await services.push.subscribe(caller, pushSubscribeSchema.parse(body));
+        return privateJson({});
+      }
+      if (url.pathname === '/api/push/unsubscribe' && services.push) {
+        await services.push.unsubscribe(caller, pushUnsubscribeSchema.parse(body).endpoint);
+        return privateJson({});
+      }
       if (url.pathname === '/api/images') {
         const command = imageSchema.parse(body);
         if (command.action === 'begin') {
@@ -237,6 +263,7 @@ export function createApplicationHandler(services: ApplicationHttpServices, orig
       if (error instanceof AuthenticationError) return privateJson({ error: error.message }, error.status);
       if (error instanceof ImageRequestError) return privateJson({ error: error.message,
         validation: error.validation, restart: error.restart, incomplete: error.incomplete }, 409);
+      if (error instanceof PushValidationError) return privateJson({ error: error.message }, 400);
       if (error instanceof z.ZodError || error instanceof URIError) return privateJson({ error: 'The request is invalid.' }, 400);
       logEvent('error', 'http.unhandled_error', { ...requestFields(request), status: 503, error, ...d1ErrorFields(error) });
       // A GET writes nothing, so it must not say that a write may have happened.

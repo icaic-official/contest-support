@@ -15,6 +15,7 @@ import { D1ContestAwardService } from './contestAwards';
 import { D1ContestRecordService } from './contestRecord';
 import { advanceDeletions } from './eventDeletion';
 import { D1ManageService } from './manage';
+import { D1PushService } from './push';
 import { createApplicationHandler, privateJson } from './http';
 import { logEvent, requestFields } from './log';
 import { withSecurityHeaders } from './securityHeaders';
@@ -76,6 +77,7 @@ export default {
       } else {
         const application = new D1ApplicationService(env.DB);
         const images = new R2ImageService(env.DB, env.IMAGES);
+        const push = new D1PushService(env.DB, env.AUTH_SECRET, env.AUTH_ORIGIN);
         response = await createApplicationHandler({
           auth: authentication(env), application, images,
           announcements: new D1AnnouncementService(env.DB),
@@ -85,6 +87,14 @@ export default {
           manage: new D1ManageService(env.DB, passwordHasher),
           contestAwards: new D1ContestAwardService(env.DB),
           contestRecord: new D1ContestRecordService(env.DB),
+          push,
+          onNewIssue: (sessionId, issueId, reporterAccountId) => {
+            context.waitUntil(
+              push.notifyNewIssue(sessionId, issueId, reporterAccountId).catch((error: unknown) => {
+                logEvent('error', 'push.dispatch_failed', { task: 'push', error });
+              }),
+            );
+          },
           connect: (input, caller, sessionId) => connectLive(input, env, caller, sessionId),
         }, env.AUTH_ORIGIN)(request);
       }

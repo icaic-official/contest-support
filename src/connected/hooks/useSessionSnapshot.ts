@@ -10,6 +10,7 @@ import { backend } from "@/backend";
 import type { ContestSummary } from "@/backend/contracts";
 import { errorMessage } from "@/backend/errors";
 import { defaultContest, orderContests } from "../contestList";
+import { shouldRefreshInBackgroundForAlerts } from "../issueNotifications";
 import { keepUnchanged } from "../keepUnchanged";
 import type { Snapshot } from "../model";
 import { contestOfSearch, contestOwnerOf, searchWithContest, withContestOwner } from "../navigation";
@@ -83,6 +84,10 @@ export function useSessionSnapshot(userId: string): SessionData {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [sessionId, setSessionId] = useState("");
   const [state, setState] = useState<Snapshot>();
+  const stateRef = useRef<Snapshot>(undefined);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
   const [loaded, setLoaded] = useState(false);
   const [refreshError, setRefreshError] = useState("");
   const [connected, setConnected] = useState(false);
@@ -192,9 +197,9 @@ export function useSessionSnapshot(userId: string): SessionData {
       ? backend.updates.subscribe({
           sessionId,
           userId,
-          // A hidden page shows nothing. It reads once when the person returns.
+          // A hidden page shows nothing, unless fallback in-tab issue alerts are active.
           onChange: () => {
-            if (inBackground()) return;
+            if (inBackground() && !shouldRefreshInBackgroundForAlerts(stateRef.current)) return;
             setUpdates((count) => count + 1);
             void refresh();
           },

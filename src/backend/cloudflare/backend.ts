@@ -80,6 +80,7 @@ const announcementResultSchema = z.discriminatedUnion('outcome', [
 ]);
 const reservedSchema = z.object({ id: z.uuid(), path: z.string() });
 const avatarSchema = z.object({ person_id: z.uuid(), avatar_id: z.uuid() });
+const pushKeySchema = z.object({ publicKey: z.string().min(1) });
 const failureSchema = z.object({
   error: z.string(), validation: z.boolean().exactOptional(),
   restart: z.boolean().exactOptional(), incomplete: z.boolean().exactOptional(),
@@ -372,5 +373,16 @@ export function createCloudflareBackend(options: {
     announcements,
     avatars,
     updates,
+    push: {
+      async publicKey() {
+        return pushKeySchema.parse(await readJson(await send('/api/push/key'))).publicKey;
+      },
+      async subscribe(subscription) {
+        await readJson(await post('/api/push/subscribe', subscription));
+      },
+      async unsubscribe(endpoint) {
+        await readJson(await post('/api/push/unsubscribe', { endpoint }));
+      },
+    },
   };
 }

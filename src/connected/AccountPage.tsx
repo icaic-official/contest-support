@@ -151,7 +151,7 @@ export function AccountPage({
       />
     ),
     security: <SecuritySection shell={shell} />,
-    appearance: <AppearanceSection />,
+    appearance: <AppearanceSection state={state} />,
     activity: <ActivitySection {...props} now={now} />,
     help: <HelpSection />,
   };

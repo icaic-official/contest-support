@@ -111,7 +111,7 @@ export const ACCOUNT_ROWS_IN_A_CONTEST = [
  * The rows that go with an account as its own data. A trigger holds an event grant to the account's own event,
  * and only a webmaster holds a contest grant. A login and a site receipt name no contest.
  */
-export const ACCOUNT_OWN_ROWS = ['grants', 'logins', 'manage_receipts'] as const;
+export const ACCOUNT_OWN_ROWS = ['grants', 'logins', 'manage_receipts', 'push_subscriptions'] as const;
 
 const ROWS_IN_A_CONTEST_SQL = ACCOUNT_ROWS_IN_A_CONTEST.map(({ table, column, scoped }) =>
   `EXISTS (SELECT 1 FROM ${table} WHERE ${column} IN (SELECT value FROM json_each(?2))${scoped})`).join(' OR ');

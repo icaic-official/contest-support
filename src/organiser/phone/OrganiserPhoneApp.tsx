@@ -10,6 +10,8 @@ import {
 import { TabBar } from "@/components/tab-bar";
 import { Button } from "@/components/ui/button";
 import { inlineActionReturnsToList } from "@/connected/hooks/inlineAction";
+import { canClaimIssues } from "@/connected/issueNotifications";
+import { IssueNotificationButton } from "@/connected/NotificationToggle";
 import { useNow } from "@/connected/hooks/useNow";
 import { useTeamSelection } from "@/connected/hooks/useTeamSelection";
 import type { WorkflowState } from "@/connected/hooks/useWorkflowState";
@@ -143,6 +145,7 @@ export function OrganiserPhoneApp({
   const currentTab = tabs.includes(tab) ? tab : tabs[0] ?? "me";
   const archived = Boolean(state.event?.archived);
   const canReport = isStaff(member);
+  const canClaim = canClaimIssues(state);
 
   function openIssue(issueId: string, sheet?: IssueSheet) {
     setPushSheet(sheet);
@@ -216,17 +219,22 @@ export function OrganiserPhoneApp({
             state={state}
             connected={data.connected}
             action={
-              canReport &&
               currentTab !== "me" &&
-              currentTab !== "session" && (
-                <Button
-                  className="h-11 rounded-full"
-                  disabled={archived || command.locked}
-                  onClick={() => setReportOpen(true)}
-                >
-                  <Plus aria-hidden="true" />
-                  Report
-                </Button>
+              currentTab !== "session" &&
+              (canClaim || canReport) && (
+                <div className="flex items-center gap-1.5">
+                  {canClaim && <IssueNotificationButton withTooltip={false} />}
+                  {canReport && (
+                    <Button
+                      className="h-11 rounded-full"
+                      disabled={archived || command.locked}
+                      onClick={() => setReportOpen(true)}
+                    >
+                      <Plus aria-hidden="true" />
+                      Report
+                    </Button>
+                  )}
+                </div>
               )
             }
           />

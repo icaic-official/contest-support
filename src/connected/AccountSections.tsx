@@ -48,6 +48,8 @@ import { calendarKey } from "./calendarModel";
 import { type AvatarEditorControls, changePictureButtonId } from "./hooks/useAvatarEditor";
 import { megabytes } from "./imageFile";
 import { formatDate, relativeAge } from "./labels";
+import { canClaimIssues } from "./issueNotifications";
+import { IssueNotificationRow } from "./NotificationToggle";
 import type { Membership, Snapshot } from "./model";
 import { canOpenPage, workspacePaths } from "./navigation";
 import type { ShellProps } from "./shell";
@@ -448,41 +450,50 @@ export function SecuritySection({ shell }: { shell: ShellProps }) {
   );
 }
 
-export function AppearanceSection() {
+export function AppearanceSection({ state }: { state?: Snapshot }) {
   const id = useId();
   const theme = useTheme();
+  const showAlerts = canClaimIssues(state);
   return (
     <Section
       id="appearance"
       title="Appearance"
       description="Choose the color theme for this device. Device follows your system setting."
     >
-      <fieldset className="grid gap-3 @lg:grid-cols-3">
-        <legend className="sr-only">Color theme</legend>
-        {themeOptions.map(({ value, label, icon: Icon }) => {
-          const selected = theme.preference === value;
-          return (
-            <label
-              key={value}
-              className={cn(
-                "relative flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm font-medium has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
-                selected ? "border-primary bg-accent" : "hover:bg-accent/50",
-              )}
-            >
-              <input
-                type="radio"
-                name={`${id}-theme`}
-                checked={selected}
-                onChange={() => theme.setPreference(value)}
-                className="sr-only"
-              />
-              <Icon aria-hidden="true" className="size-4 shrink-0" />
-              <span className="flex-1">{label}</span>
-              {selected && <Check aria-hidden="true" className="size-4" />}
-            </label>
-          );
-        })}
-      </fieldset>
+      <div className="space-y-6">
+        <fieldset className="grid gap-3 @lg:grid-cols-3">
+          <legend className="sr-only">Color theme</legend>
+          {themeOptions.map(({ value, label, icon: Icon }) => {
+            const selected = theme.preference === value;
+            return (
+              <label
+                key={value}
+                className={cn(
+                  "relative flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm font-medium has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
+                  selected ? "border-primary bg-accent" : "hover:bg-accent/50",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`${id}-theme`}
+                  checked={selected}
+                  onChange={() => theme.setPreference(value)}
+                  className="sr-only"
+                />
+                <Icon aria-hidden="true" className="size-4 shrink-0" />
+                <span className="flex-1">{label}</span>
+                {selected && <Check aria-hidden="true" className="size-4" />}
+              </label>
+            );
+          })}
+        </fieldset>
+        {showAlerts && (
+          <>
+            <Separator />
+            <IssueNotificationRow />
+          </>
+        )}
+      </div>
     </Section>
   );
 }

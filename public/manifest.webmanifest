@@ -1,0 +1,17 @@
+{
+  "name": "Minsky",
+  "short_name": "Minsky",
+  "description": "Contest support desk for teams and staff.",
+  "start_url": "/issues",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#143b36",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -164,6 +164,8 @@ export async function seedEvent(db: D1Connection, webmaster: SeededWebmaster, ac
     write(`INSERT INTO authority_audit (id, event_id, actor, actor_name, action, target, detail) VALUES (?, ?, ?, 'Admin', 'set_event_admin', ?, '{}')`,
       id(), eventId, eventAdmin.accountId, contestAdmin.accountId),
     write(`INSERT INTO manage_receipts (actor, request_id, command, result) VALUES (?, ?, '{}', '{}')`, eventAdmin.accountId, id()),
+    write(`INSERT INTO push_subscriptions (id, account_id, endpoint, p256dh, auth) VALUES (?, ?, ?, 'BA' || printf('%085d', 0), printf('%022d', 0))`,
+      id(), staff, `https://push.example.invalid/${id()}`),
     // A webmaster's receipts outlive the event. A create_event receipt names the event only in its result.
     write(`INSERT INTO manage_receipts (actor, request_id, command, result) VALUES (?, ?, ?, ?), (?, ?, ?, '{}'), (?, ?, ?, '{}')`,
       site, id(), JSON.stringify({ type: 'create_event', name, code, firstAdmin: { handle: eventAdmin.handle, name: 'Fictional admin' } }),

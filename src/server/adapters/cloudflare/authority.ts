@@ -152,6 +152,11 @@ export function contestListBindings(caller: Caller): D1Value[] {
 export const contestStaffSql = `SELECT m.account_id FROM memberships m
   WHERE m.session_id = ? AND m.team_id IS NULL AND (m.is_admin = 1 OR ${hasRoleSql})`;
 
+/** Accounts that can claim tickets in one contest: non-team members with volunteer or specialist role. Binds contestId. */
+export const contestClaimersSql = `SELECT DISTINCT m.account_id FROM memberships m
+  JOIN membership_roles mr ON mr.session_id = m.session_id AND mr.account_id = m.account_id
+  WHERE m.session_id = ? AND m.team_id IS NULL AND mr.role IN ('volunteer', 'specialist')`;
+
 /** Every seat assigned to one contest, with its roles. Binds contestId. */
 export const contestSeatsSql = `SELECT m.session_id, m.account_id, m.team_id, m.is_admin,
   (SELECT json_group_array(role) FROM (SELECT role FROM membership_roles mr

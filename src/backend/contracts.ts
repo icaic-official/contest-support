@@ -513,6 +513,21 @@ export interface LiveUpdates {
   }): Unsubscribe;
 }
 
+export interface PushSubscriptionRecord {
+  readonly endpoint: string;
+  readonly p256dh: string;
+  readonly auth: string;
+}
+
+export interface PushNotifications {
+  /** Returns the installation's base64url VAPID public key. */
+  publicKey(): Promise<string>;
+  /** Registers or updates this browser's Web Push subscription for the signed-in account. */
+  subscribe(subscription: PushSubscriptionRecord): Promise<void>;
+  /** Removes this browser's Web Push subscription for the signed-in account. */
+  unsubscribe(endpoint: string): Promise<void>;
+}
+
 /** Server implementations remain responsible for authorization and transactions. */
 export interface Backend {
   auth: Authentication;
@@ -523,4 +538,5 @@ export interface Backend {
   announcements: Announcements;
   avatars: Avatars;
   updates: LiveUpdates;
+  push?: PushNotifications;
 }

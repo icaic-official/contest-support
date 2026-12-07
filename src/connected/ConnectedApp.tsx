@@ -21,6 +21,7 @@ import { PasswordForm } from "@/screens/PasswordForm";
 import { SignIn } from "@/screens/SignIn";
 import { useAccountStatus } from "./hooks/useAccountStatus";
 import { useAuthSession } from "./hooks/useAuthSession";
+import { clearIssuePushOnSignOut } from "./issueNotifications";
 import { keepContest, skipToFragment } from "./navigation";
 import { Workspace } from "./Workspace";
 import { WorkflowRetryProvider } from "./WorkflowRetry";
@@ -47,6 +48,11 @@ export function ConnectedApp() {
   const { pathname, search } = location;
   const auth = useAuthSession();
   const { user } = auth;
+  const signOut = () => {
+    void clearIssuePushOnSignOut().finally(() => {
+      auth.signOut();
+    });
+  };
   const [live, setLive] = useState(false);
   const account = useAccountStatus(user?.id, live);
   const [passwordSetup, setPasswordSetup] = useState(false);
@@ -135,7 +141,7 @@ export function ConnectedApp() {
           navigate(entry.to, { state: entry.state });
           setPasswordSetup(true);
         }}
-        signOut={auth.signOut}
+        signOut={signOut}
         onLiveChange={setLive}
       />
     );

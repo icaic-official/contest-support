@@ -18,6 +18,7 @@ import { ownHandleSql } from '../../src/server/adapters/cloudflare/authority';
 import { D1ContestAwardService } from '../../src/server/adapters/cloudflare/contestAwards';
 import { D1ContestRecordService } from '../../src/server/adapters/cloudflare/contestRecord';
 import { D1ManageService } from '../../src/server/adapters/cloudflare/manage';
+import { D1PushService } from '../../src/server/adapters/cloudflare/push';
 import { passwordHasher } from '../../src/server/adapters/cloudflare/password';
 import { R2ImageService, type PrivateBucket } from '../../src/server/adapters/cloudflare/images';
 import { type FixtureAccount, FixtureWorker, type WorkerServices, test as base } from './worker';
@@ -94,6 +95,7 @@ export class LocalWorker extends FixtureWorker {
       announcementImages: new R2AnnouncementImageService(db, knownLength(bucket)),
       images: new R2ImageService(db, knownLength(bucket)),
       avatars: new R2AvatarService(db, bucket),
+      push: new D1PushService(db, 'fixture-push-secret', origin),
     };
   }
 

@@ -39,6 +39,7 @@ const siteSchema = z.object({
 const receiptSchema = z.object({
   eventId: z.uuid().exactOptional(), contestId: z.uuid().exactOptional(),
   accountIds: z.array(z.uuid()).exactOptional(), entrantIds: z.array(z.uuid()).exactOptional(),
+  skippedEntrants: z.array(z.object({ entrantId: z.uuid(), name: z.string() })).exactOptional(),
 });
 const consoleSchema = z.object({
   event: z.object({ id: z.uuid(), name: z.string(), code: z.string(), timeZone: z.string(), archived: z.boolean() }),

@@ -462,6 +462,58 @@ test.describe("the console's roster editor", () => {
     await removeWithKeyboard("first");
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   });
+
+  test("bulk entrant deletion removes eligible entrants, removes their seats, and skips entrants with issues", async ({ page, local }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize(desktop);
+    await openConsole(page);
+
+    await tab(page, "Entrants").click();
+    await box(page).fill("Team Orion, team-orion\nTeam Vega, team-vega");
+    await page.getByRole("button", { name: "Import entrants (2)", exact: true }).click();
+    await closeSheet(page);
+    await expect(entrantRows(page)).toHaveCount(5);
+
+    // Assign Team Orion to Primary (no issues). Team Aurora (fixture team 1) gets an issue in Primary.
+    await tab(page, "Assignments").click();
+    await page.getByLabel("Contest", { exact: true }).selectOption({ label: "Primary" });
+    await page.getByRole("checkbox", { name: /^Team Orion/ }).check();
+    await page.getByRole("button", { name: "Assign selected entrants (1)", exact: true }).click();
+    await expect(page.getByRole("list", { name: "Entrants in Primary" }).getByText("Team Orion", { exact: true })).toBeVisible();
+
+    const [auroraTeam] = await local.rows<{ id: string; name: string }>(
+      "SELECT id, name FROM teams WHERE session_id = ? ORDER BY name LIMIT 1",
+      local.sessions[0],
+    );
+    await local.run(
+      `INSERT INTO issues (id, session_id, team_id, status)
+       VALUES (?, ?, ?, 'open')`,
+      crypto.randomUUID(),
+      local.sessions[0],
+      auroraTeam!.id,
+    );
+
+    await tab(page, "Entrants").click();
+    await page.getByRole("checkbox", { name: new RegExp(`^${auroraTeam!.name}`) }).check();
+    await page.getByRole("checkbox", { name: /^Team Orion/ }).check();
+    await page.getByRole("checkbox", { name: /^Team Vega/ }).check();
+
+    await page.getByRole("button", { name: "Delete selected (3)", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Delete 3 entrants?" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("2 selected entrants are assigned to a contest and will be removed from it.");
+    await dialog.getByRole("button", { name: "Delete 3 entrants", exact: true }).click();
+
+    await expect(page.getByRole("status")).toContainText(`Deleted 2 entrants. Kept 1 with issues or contest activity: ${auroraTeam!.name}.`);
+    await expect(entrantRows(page)).toHaveCount(3);
+    await expect(entrantRows(page).filter({ hasText: "Team Orion" })).toHaveCount(0);
+    await expect(entrantRows(page).filter({ hasText: "Team Vega" })).toHaveCount(0);
+    await expect(entrantRows(page).filter({ hasText: auroraTeam!.name })).toHaveCount(1);
+
+    // Fits a narrow phone without horizontal overflow.
+    await page.setViewportSize(narrow);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
 });
 
 test.describe("the create-event form", () => {

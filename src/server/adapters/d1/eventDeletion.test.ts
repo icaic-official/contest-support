@@ -278,6 +278,7 @@ describe('event deletion', () => {
           set_handle: { type: 'set_handle', eventId, accountId: staff, handle: `renamed-${tag}` as Handle },
           unassign_staff: { type: 'unassign_staff', contestId, accountId: staff },
           unassign_entrant: { type: 'unassign_entrant', contestId, entrantId },
+          delete_entrants: { type: 'delete_entrants', eventId, entrantIds: [entrantId] },
         };
         for (const command of Object.values(rest)) await send(command);
         // A webmaster joins only while the site setting is on, and these test files run one at a time.

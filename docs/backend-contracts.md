@@ -109,6 +109,7 @@ A 503 body can carry `requestId`, the `cf-ray` value that the Worker logs. The c
 | `set_event_admin` | `event` | Adds or removes an event admin. An entrant's sign-in cannot be an event admin. |
 | `create_people` | `event` | Creates 1 to 300 staff accounts without passwords. |
 | `create_entrants` | `event` | Creates 1 to 300 teams or single contestants. Each gets one sign-in account without a password. |
+| `delete_entrants` | `event` | Deletes 1 to 300 eligible entrants, their sign-ins, and their contest seats. Skips entrants that have issues or contest activity, and lists them in `skippedEntrants`. |
 | `rename_entrant` | `event` | Renames the entrant, and its entry in every contest. |
 | `add_entrant_sign_in` | `event` | Creates a sign-in for an entrant that has none. |
 | `create_contest` | `event` | Creates a `practice` or `live` contest with a type, a schedule, and categories. The kind stays fixed. Intake follows the schedule. |

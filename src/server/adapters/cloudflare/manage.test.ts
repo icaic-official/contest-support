@@ -229,6 +229,57 @@ describe('event, roster, and contest commands', () => {
       .rejects.toMatchObject({ status: 409 });
   });
 
+  it('deletes eligible entrants in bulk, removes their contest seats, and skips entrants with issues', async () => {
+    const [unassigned, assigned, withIssue] = await entrants('eventAdmin', ids.event, [
+      ['Alpha', 'team'],
+      ['Beta', 'single'],
+      ['Gamma', 'team'],
+    ]);
+    const [foreign] = await entrants('otherAdmin', ids.other, [['Foreign', 'team']]);
+    const mixedContest = await createContest('eventAdmin', ids.event, 'Mixed round', 'mixed');
+    await execute('eventAdmin', {
+      type: 'assign_entrants',
+      contestId: mixedContest,
+      entries: [
+        { entrantId: assigned!, location: 'Desk 1' },
+        { entrantId: withIssue!, location: 'Desk 2' },
+      ],
+    });
+    const assignedAccount = (await rows<{ id: string }>('SELECT id FROM accounts WHERE entrant_id = ?', assigned!))[0]!.id;
+    // Issue a password while seated so admin_audit.target points at the account, and record a self password change.
+    await manage.issueCredentials(caller('eventAdmin'), randomUUID(), { eventId: ids.event, accountIds: [assignedAccount], contestId: null });
+    await run(`INSERT INTO account_operations (id, account_id, actor, action, state, completed_at)
+      VALUES (?, ?, ?, 'change_password', 'completed', unixepoch())`, randomUUID(), assignedAccount, assignedAccount);
+    const [gammaEntry] = await rows<{ id: string }>('SELECT id FROM teams WHERE session_id = ? AND entrant_id = ?', mixedContest, withIssue!);
+    await addIssue(mixedContest, gammaEntry!.id, 'Devices');
+
+    // Selecting only an entrant with an issue is refused.
+    await expect(execute('eventAdmin', { type: 'delete_entrants', eventId: ids.event, entrantIds: [withIssue!] }))
+      .rejects.toMatchObject({ status: 409, message: 'Gamma has issues or contest activity and cannot be deleted.' });
+    // Selecting only a foreign event's entrant is refused.
+    await expect(execute('eventAdmin', { type: 'delete_entrants', eventId: ids.event, entrantIds: [foreign!] }))
+      .rejects.toMatchObject({ status: 409 });
+
+    // Bulk delete removes unassigned + assigned (clearing admin_audit.target and seats) and skips Gamma.
+    const requestId = randomUUID();
+    const command: ManageCommand = { type: 'delete_entrants', eventId: ids.event, entrantIds: [unassigned!, assigned!, withIssue!] };
+    const receipt = await execute('eventAdmin', command, requestId);
+    expect(receipt).toEqual({
+      entrantIds: [unassigned, assigned],
+      skippedEntrants: [{ entrantId: withIssue, name: 'Gamma' }],
+    });
+    // Retry with the same requestId replays the exact receipt.
+    expect(await execute('eventAdmin', command, requestId)).toEqual(receipt);
+
+    expect(await rows('SELECT id FROM entrants WHERE event_id = ?', ids.event)).toEqual([{ id: withIssue }]);
+    expect(await rows('SELECT id FROM accounts WHERE id = ?', assignedAccount)).toEqual([]);
+    expect(await rows('SELECT entrant_id FROM teams WHERE session_id = ?', mixedContest)).toEqual([{ entrant_id: withIssue }]);
+    expect(await rows('SELECT target FROM admin_audit WHERE session_id = ? AND action = ?', mixedContest, 'reset_password'))
+      .toEqual([{ target: null }]);
+    expect(await rows('SELECT action, detail FROM authority_audit WHERE action = ?', 'delete_entrants'))
+      .toEqual([{ action: 'delete_entrants', detail: JSON.stringify({ count: 2, skipped: 1 }) }]);
+  });
+
   it('lets only an event admin or a webmaster assign staff, and keeps entrants and other events out', async () => {
     const [person] = (await execute('eventAdmin', { type: 'create_people', eventId: ids.event, people: [{ handle: 'pat', name: 'Pat' }] })).accountIds!;
     const [team] = await entrants('eventAdmin', ids.event, [['Aurora', 'team']]);
@@ -574,6 +625,7 @@ describe('event, roster, and contest commands', () => {
       set_event_admin: { type: 'set_event_admin', eventId: event, accountId: account, admin: true },
       create_people: { type: 'create_people', eventId: event, people: [{ handle: 'person', name: 'Person' }] },
       create_entrants: { type: 'create_entrants', eventId: event, entrants: [{ kind: 'team', name: 'Team', handle: 'team' }] },
+      delete_entrants: { type: 'delete_entrants', eventId: event, entrantIds: [entrant] },
       rename_entrant: { type: 'rename_entrant', eventId: event, entrantId: entrant, name: 'Renamed' },
       add_entrant_sign_in: { type: 'add_entrant_sign_in', eventId: event, entrantId: entrant, handle: 'late-team' },
       create_contest: { type: 'create_contest', kind: 'practice', eventId: event, name: 'New', contestType: 'teams', schedule: testSchedule, categories: ['Other'] },
@@ -619,6 +671,7 @@ describe('the requirement of every command', () => {
     set_event_admin: [{ target: event, level: 'event' }],
     create_people: [{ target: event, level: 'event' }],
     create_entrants: [{ target: event, level: 'event' }],
+    delete_entrants: [{ target: event, level: 'event' }],
     rename_entrant: [{ target: event, level: 'event' }],
     add_entrant_sign_in: [{ target: event, level: 'event' }],
     create_contest: [{ target: event, level: 'event' }],

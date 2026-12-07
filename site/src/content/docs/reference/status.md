@@ -30,7 +30,7 @@ These features are in `main`:
 
 These features do not exist:
 
-- Deleting one contest, one person, or one entrant. A webmaster can delete only a whole event.
+- Deleting one contest or one person. Event admins can delete entrants that have no issues, and a webmaster can delete a whole event.
 - A control that makes an event read-only. Only an event deletion sets the read-only state.
 - A screen that changes an event's name, code, or time zone.
 - Importing a roster from a file. The event console takes pasted lines.

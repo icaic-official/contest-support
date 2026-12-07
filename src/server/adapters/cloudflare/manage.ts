@@ -76,6 +76,11 @@ const commandSchema = z.discriminatedUnion('type', [
       .refine((entrants) => distinct(entrants.map((entrant) => entrant.name)), 'Entrant names must be different.')
       .refine((entrants) => new Set(entrants.map((entrant) => entrant.handle)).size === entrants.length, 'Usernames must be different.'),
   }),
+  z.strictObject({
+    type: z.literal('delete_entrants'), eventId: uuid,
+    entrantIds: z.array(uuid).min(1).max(teamsPerCommandMax)
+      .refine((entrantIds) => new Set(entrantIds).size === entrantIds.length, 'Entrants must be different.'),
+  }),
   z.strictObject({ type: z.literal('rename_entrant'), eventId: uuid, entrantId: uuid, name: nameSchema }),
   z.strictObject({ type: z.literal('add_entrant_sign_in'), eventId: uuid, entrantId: uuid, handle: handleSchema, closeReporting: z.boolean().optional() }),
   z.strictObject({
@@ -149,6 +154,7 @@ export const requirementOf: {
   set_event_admin: (command) => event(command.eventId),
   create_people: (command) => event(command.eventId),
   create_entrants: (command) => event(command.eventId),
+  delete_entrants: (command) => event(command.eventId),
   rename_entrant: (command) => event(command.eventId),
   add_entrant_sign_in: (command) => event(command.eventId),
   create_contest: (command) => event(command.eventId),
@@ -803,6 +809,120 @@ export class D1ManageService {
           audit: { action: 'create_entrants', target: null, detail: { count: entrants.length } },
           notify: [],
           receipt: { entrantIds: entrants.map((entrant) => entrant.id), accountIds: entrants.map((entrant) => entrant.accountId) },
+        };
+      }
+      case 'delete_entrants': {
+        const listed = JSON.stringify(command.entrantIds);
+        const found = (await this.statement(`SELECT id, name FROM entrants
+          WHERE event_id = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY name, id`, command.eventId, listed)
+          .all<{ id: string; name: string }>()).results;
+        if (found.length === 0) throw new AuthenticationError(409, staleEntrant);
+        const foundJson = JSON.stringify(found.map((row) => row.id));
+        const [entries, accounts] = await Promise.all([
+          this.statement(`SELECT t.id, t.session_id, t.entrant_id,
+              EXISTS (SELECT 1 FROM issues i WHERE i.session_id = t.session_id AND i.team_id = t.id) AS has_issues
+            FROM teams t WHERE t.entrant_id IN (SELECT value FROM json_each(?))`, foundJson)
+            .all<{ id: string; session_id: string; entrant_id: string; has_issues: number }>(),
+          this.statement(`SELECT a.id, a.entrant_id,
+              (EXISTS (SELECT 1 FROM issues WHERE reporter = a.id)
+                OR EXISTS (SELECT 1 FROM history WHERE actor = a.id)
+                OR EXISTS (SELECT 1 FROM account_avatars WHERE account_id = a.id)
+                OR EXISTS (SELECT 1 FROM account_operations WHERE actor = a.id AND account_id <> a.id)
+                OR EXISTS (SELECT 1 FROM admin_audit WHERE actor = a.id)
+                OR EXISTS (SELECT 1 FROM issues WHERE owner = a.id)
+                OR EXISTS (SELECT 1 FROM resolutions WHERE actor = a.id OR reopened_by = a.id)
+                OR EXISTS (SELECT 1 FROM awards WHERE actor = a.id OR applied_by = a.id OR withdrawn_by = a.id)
+                OR EXISTS (SELECT 1 FROM contest_awards WHERE actor = a.id OR applied_by = a.id OR withdrawn_by = a.id)
+                OR EXISTS (SELECT 1 FROM issue_images WHERE uploader = a.id OR deleted_by = a.id)
+                OR EXISTS (SELECT 1 FROM announcements WHERE author = a.id OR edited_by = a.id OR removed_by = a.id)
+                OR EXISTS (SELECT 1 FROM announcement_images WHERE uploader = a.id OR deleted_by = a.id)
+              ) AS has_activity
+            FROM accounts a WHERE a.event_id = ? AND a.entrant_id IN (SELECT value FROM json_each(?))`, command.eventId, foundJson)
+            .all<{ id: string; entrant_id: string; has_activity: number }>(),
+        ]);
+        const blocked = new Set<string>();
+        for (const entry of entries.results) if (entry.has_issues === 1) blocked.add(entry.entrant_id);
+        for (const account of accounts.results) if (account.has_activity === 1) blocked.add(account.entrant_id);
+        const deletable = found.filter((entrant) => !blocked.has(entrant.id));
+        const skipped = found.filter((entrant) => blocked.has(entrant.id))
+          .map((entrant) => ({ entrantId: entrant.id, name: entrant.name }));
+        if (deletable.length === 0) {
+          throw new AuthenticationError(409, skipped.length === 1 && skipped[0]
+            ? `${skipped[0].name} has issues or contest activity and cannot be deleted.`
+            : 'None of the selected entrants can be deleted because they have issues or contest activity.');
+        }
+        const deletableIds = deletable.map((entrant) => entrant.id);
+        const deletableSet = new Set(deletableIds);
+        const deletableJson = JSON.stringify(deletableIds);
+        const deletableEntries = entries.results.filter((entry) => deletableSet.has(entry.entrant_id));
+        const deletableAccounts = accounts.results.filter((account) => deletableSet.has(account.entrant_id));
+        const accountIds = deletableAccounts.map((account) => account.id);
+        const accountsJson = JSON.stringify(accountIds);
+        const entriesByContest = new Map<string, Array<{ id: string; entrant_id: string }>>();
+        for (const entry of deletableEntries) {
+          const list = entriesByContest.get(entry.session_id) ?? [];
+          list.push(entry);
+          entriesByContest.set(entry.session_id, list);
+        }
+        const notify: Array<{ readonly contestId: string; readonly audiences: readonly string[] }> = [];
+        if (entriesByContest.size > 0) {
+          const contestIds = [...entriesByContest.keys()];
+          const [liveContests, scopes] = await Promise.all([
+            this.statement(`SELECT id, unready_seats FROM sessions
+              WHERE kind = 'live' AND id IN (SELECT value FROM json_each(?))`, JSON.stringify(contestIds))
+              .all<{ id: string; unready_seats: number }>(),
+            accountIds.length === 0
+              ? Promise.resolve({ results: [] as Array<{ account_id: string; session_id: string }> })
+              : this.statement(`SELECT account_id, session_id FROM credential_scopes
+                  WHERE account_id IN (SELECT value FROM json_each(?))
+                    AND session_id IN (SELECT value FROM json_each(?))`, accountsJson, JSON.stringify(contestIds))
+                .all<{ account_id: string; session_id: string }>(),
+          ]);
+          const liveById = new Map(liveContests.results.map((row) => [row.id, row.unready_seats]));
+          const scopedSet = new Set(scopes.results.map((row) => `${row.session_id}:${row.account_id}`));
+          const accountsByEntrant = new Map<string, string[]>();
+          for (const account of deletableAccounts) {
+            const list = accountsByEntrant.get(account.entrant_id) ?? [];
+            list.push(account.id);
+            accountsByEntrant.set(account.entrant_id, list);
+          }
+          for (const [contestId, contestEntries] of entriesByContest) {
+            const contestAccounts = contestEntries.flatMap((entry) => accountsByEntrant.get(entry.entrant_id) ?? []);
+            const waitingHere = contestAccounts.filter((accountId) => !scopedSet.has(`${contestId}:${accountId}`)).length;
+            const unready = liveById.get(contestId);
+            const opens = unready !== undefined && waitingHere > 0 && unready <= waitingHere;
+            const baseAudiences = opens
+              ? await this.contestAudiences(contestId)
+              : ['staff', ...contestEntries.map((entry) => `team:${entry.id}`)];
+            notify.push({
+              contestId,
+              audiences: [...new Set([...baseAudiences, ...contestAccounts.map((accountId) => `account:${accountId}`)])],
+            });
+          }
+        }
+        return {
+          statements: [
+            assertions.check(`SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM teams t
+              JOIN issues i ON i.session_id = t.session_id AND i.team_id = t.id
+              WHERE t.entrant_id IN (SELECT value FROM json_each(?)))`, deletableJson),
+            // Removing entries deletes their seats via entry_seats_removed and updates unready_seats before accounts go.
+            this.statement('DELETE FROM teams WHERE entrant_id IN (SELECT value FROM json_each(?))', deletableJson),
+            ...(accountIds.length > 0 ? [
+              this.statement('UPDATE admin_audit SET target = NULL WHERE target IN (SELECT value FROM json_each(?))', accountsJson),
+              this.statement('DELETE FROM account_operations WHERE account_id IN (SELECT value FROM json_each(?)) AND actor = account_id', accountsJson),
+              this.statement('DELETE FROM ba_user WHERE id IN (SELECT value FROM json_each(?))', accountsJson),
+            ] : []),
+            // Entrants go first so accounts_delete_guard allows deleting their sign-ins in the same transaction.
+            this.statement('DELETE FROM entrants WHERE event_id = ? AND id IN (SELECT value FROM json_each(?))', command.eventId, deletableJson),
+            assertions.check('SELECT 1 WHERE changes() = ?', deletableIds.length),
+            this.statement('DELETE FROM accounts WHERE event_id = ? AND entrant_id IN (SELECT value FROM json_each(?))', command.eventId, deletableJson),
+            ...(accountIds.length > 0 ? [
+              this.statement(`DELETE FROM authentication_limits WHERE key IN (SELECT 'change:' || value FROM json_each(?))`, accountsJson),
+            ] : []),
+          ],
+          audit: { action: 'delete_entrants', target: null, detail: { count: deletableIds.length, skipped: skipped.length } },
+          notify,
+          receipt: { entrantIds: deletableIds, ...(skipped.length > 0 ? { skippedEntrants: skipped } : {}) },
         };
       }
       case 'rename_entrant': {

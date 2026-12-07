@@ -242,6 +242,7 @@ export type ManageCommand =
   | { readonly type: 'set_event_admin'; readonly eventId: string; readonly accountId: string; readonly admin: boolean }
   | { readonly type: 'create_people'; readonly eventId: string; readonly people: readonly PersonInput[] }
   | { readonly type: 'create_entrants'; readonly eventId: string; readonly entrants: readonly EntrantInput[] }
+  | { readonly type: 'delete_entrants'; readonly eventId: string; readonly entrantIds: readonly string[] }
   | { readonly type: 'rename_entrant'; readonly eventId: string; readonly entrantId: string; readonly name: string }
   | { readonly type: 'add_entrant_sign_in'; readonly eventId: string; readonly entrantId: string; readonly handle: string; readonly closeReporting?: boolean | undefined }
   | { readonly type: 'create_contest'; readonly eventId: string; readonly name: string; readonly kind: ContestKind; readonly contestType: ContestType; readonly schedule: Schedule; readonly categories: readonly string[] }
@@ -264,12 +265,14 @@ export type ManageCommand =
    */
   | { readonly type: 'set_handle'; readonly eventId: string; readonly accountId: string; readonly handle: string };
 
-/** Created IDs, so a retry with the same request ID returns the same IDs. Never a password. */
+/** Created or affected IDs, so a retry with the same request ID returns the same IDs. Never a password. */
 export interface ManageReceipt {
   readonly eventId?: string;
   readonly contestId?: string;
   readonly accountIds?: readonly string[];
   readonly entrantIds?: readonly string[];
+  /** Entrants kept during bulk deletion because they have issues or other activity. */
+  readonly skippedEntrants?: ReadonlyArray<{ readonly entrantId: string; readonly name: string }>;
 }
 
 /** The most accounts that one credential request issues. Each password hash costs Worker CPU time. */

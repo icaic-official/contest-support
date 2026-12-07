@@ -93,6 +93,14 @@ An entrant without a sign-in shows **Add sign-in**. Select it, enter a username,
 
 You cannot change the username of an entrant sign-in in the interface. A team cannot change it either. If a sign-in sheet is lost, reset the password instead. See [Recover a password](#recover-a-password).
 
+### Delete entrants
+
+1. On the **Entrants** tab, select the entrants you want to delete, or select **Select all** to pick up to 300 entrants.
+2. Select **Delete selected**.
+3. Read the dialog, and confirm the deletion.
+
+Minsky permanently deletes the eligible entrants, their sign-ins, and any contest seats they hold. Entrants with issues or contest activity stay, and Minsky lists them in the result message. One deletion takes at most 300 entrants.
+
 ## Assign entrants and staff
 
 1. Select the **Assignments** tab.
@@ -209,4 +217,4 @@ The event console has no control for these changes:
 - The name, the code, or the time zone of the event.
 - The kind of a contest.
 - Any change while the event is being deleted. Every control is then unavailable.
-- The deletion of a contest, a person, or an entrant. A webmaster can delete the whole event. See [Delete an event permanently](/guides/webmaster/#delete-an-event-permanently).
+- The deletion of a contest or a person. A webmaster can delete the whole event. See [Delete an event permanently](/guides/webmaster/#delete-an-event-permanently).

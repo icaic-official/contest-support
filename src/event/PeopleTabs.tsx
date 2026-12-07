@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
-import { KeyRound, Pencil } from "lucide-react";
+import { KeyRound, Pencil, Trash2 } from "lucide-react";
 import type { EntrantKind, EventConsole } from "@/backend/contracts";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { rosterTextMax } from "@/connected/roster";
+import { rosterTextMax, teamsPerCommandMax } from "@/connected/roster";
 import { UsernameForm } from "@/organiser/admin/AccountForms";
 import { PersonAvatar } from "@/organiser/components/issueDisplay";
 import { ConfirmDialog } from "@/organiser/admin/AccountAccess";
@@ -194,6 +195,39 @@ export function EntrantsTab({ data, state }: TabProps) {
   const [resetting, setResetting] = useState<EventConsole["entrants"][number]>();
   const [adding, setAdding] = useState<EventConsole["entrants"][number]>();
   const [closingHandle, setClosingHandle] = useState<string | null>(null);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteResult, setDeleteResult] = useState<{
+    deleted: number;
+    skipped: ReadonlyArray<{ readonly entrantId: string; readonly name: string }>;
+  } | null>(null);
+  const selected = data.entrants.filter((entrant) => picked.has(entrant.id));
+  const chosen = selected.slice(0, teamsPerCommandMax);
+  const assignedInChosen = chosen.filter((entrant) => data.entries.some((entry) => entry.entrantId === entrant.id)).length;
+  const togglePicked = (entrantId: string, checked: boolean) => {
+    setDeleteResult(null);
+    setPicked((current) => {
+      const next = new Set(current);
+      if (checked) next.add(entrantId);
+      else next.delete(entrantId);
+      return next;
+    });
+  };
+  const deleteSelected = () => {
+    if (locked || chosen.length === 0) return;
+    const ids = chosen.map((entrant) => entrant.id);
+    const batch = new Set(ids);
+    void state
+      .execute({ type: "delete_entrants", eventId: data.event.id, entrantIds: ids })
+      .then((receipt) => {
+        if (!receipt) return;
+        setPicked((current) => new Set([...current].filter((entrantId) => !batch.has(entrantId))));
+        setDeleteResult({
+          deleted: receipt.entrantIds?.length ?? 0,
+          skipped: receipt.skippedEntrants ?? [],
+        });
+      });
+  };
   const closing = adding ? closingContests(data, adding.id) : [];
   const closingTeams = data.entries.filter((entry) => closing.some((contest) => contest.id === entry.contestId)).length;
   const addSignIn = (entrant: EventConsole["entrants"][number], handle: string, closeReporting = false) => {
@@ -269,67 +303,135 @@ export function EntrantsTab({ data, state }: TabProps) {
           </fieldset>
         </LinesForm>
       </Panel>
-      <Panel title="Entrants">
+      <Panel title="Entrants" count={data.entrants.length}>
+        {deleteResult && (
+          <Alert role="status" className="mb-3">
+            <AlertDescription>
+              Deleted {deleteResult.deleted} {deleteResult.deleted === 1 ? "entrant" : "entrants"}.
+              {deleteResult.skipped.length > 0 &&
+                ` Kept ${deleteResult.skipped.length} with issues or contest activity: ${deleteResult.skipped.map((entrant) => entrant.name).join(", ")}.`}
+            </AlertDescription>
+          </Alert>
+        )}
         {data.entrants.length === 0 ? (
           <p className="text-sm text-muted-foreground">No entrants yet.</p>
         ) : (
-          <ul aria-label="All entrants" className="divide-y">
-            {data.entrants.map((entrant) => (
-              <li key={entrant.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
-                <div className="min-w-0 flex-1 basis-36 leading-tight">
-                  <p className="truncate text-sm font-medium">{entrant.name}</p>
-                  <p className="truncate font-mono text-xs text-muted-foreground">
-                    {entrant.handle ?? "No sign-in"}
-                  </p>
-                </div>
-                <div className="ml-auto flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{entrant.kind === "team" ? "Team" : "Single"}</Badge>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    className="size-11"
-                    disabled={locked}
-                    aria-label={`Rename ${entrant.name}`}
-                    onClick={() => {
-                      state.clearError();
-                      setRenaming(entrant);
-                    }}
-                  >
-                    <Pencil aria-hidden="true" />
-                  </Button>
-                  {entrant.accountId ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-11"
+                disabled={locked}
+                onClick={() => {
+                  setDeleteResult(null);
+                  setPicked(new Set(data.entrants.slice(0, teamsPerCommandMax).map((entrant) => entrant.id)));
+                }}
+              >
+                Select all
+              </Button>
+              {selected.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-11"
+                  disabled={locked}
+                  onClick={() => {
+                    setDeleteResult(null);
+                    setPicked(new Set());
+                  }}
+                >
+                  Clear
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="destructive"
+                className="ml-auto h-11"
+                disabled={locked || chosen.length === 0}
+                onClick={() => {
+                  state.clearError();
+                  setDeleteResult(null);
+                  setConfirmingDelete(true);
+                }}
+              >
+                <Trash2 aria-hidden="true" />
+                Delete selected{chosen.length > 0 ? ` (${chosen.length})` : ""}
+              </Button>
+            </div>
+            {data.entrants.length > teamsPerCommandMax && (
+              <p className="text-xs text-muted-foreground">
+                One deletion takes up to {teamsPerCommandMax} entrants. Select all picks the first {teamsPerCommandMax}. Delete them, then select again.
+                {selected.length > teamsPerCommandMax && ` ${selected.length - teamsPerCommandMax} selected entrants wait for the next deletion.`}
+              </p>
+            )}
+            <ul aria-label="All entrants" className="divide-y">
+              {data.entrants.map((entrant) => (
+                <li key={entrant.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+                  <label className="flex min-h-11 min-w-0 flex-1 basis-36 cursor-pointer items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={picked.has(entrant.id)}
+                      disabled={locked}
+                      onChange={(event) => togglePicked(entrant.id, event.target.checked)}
+                      className="size-4 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 leading-tight">
+                      <p className="truncate text-sm font-medium">{entrant.name}</p>
+                      <p className="truncate font-mono text-xs text-muted-foreground">
+                        {entrant.handle ?? "No sign-in"}
+                      </p>
+                    </div>
+                  </label>
+                  <div className="ml-auto flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">{entrant.kind === "team" ? "Team" : "Single"}</Badge>
                     <Button
                       type="button"
                       variant="outline"
-                      className="h-11"
+                      size="icon"
+                      className="size-11"
                       disabled={locked}
-                      aria-label={`Reset password for ${entrant.name}`}
-                      onClick={() => setResetting(entrant)}
-                    >
-                      <KeyRound aria-hidden="true" />
-                      Password
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="h-11"
-                      disabled={locked}
-                      aria-label={`Add a sign-in for ${entrant.name}`}
+                      aria-label={`Rename ${entrant.name}`}
                       onClick={() => {
                         state.clearError();
-                        setAdding(entrant);
+                        setRenaming(entrant);
                       }}
                     >
-                      <KeyRound aria-hidden="true" />
-                      Add sign-in
+                      <Pencil aria-hidden="true" />
                     </Button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+                    {entrant.accountId ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11"
+                        disabled={locked}
+                        aria-label={`Reset password for ${entrant.name}`}
+                        onClick={() => setResetting(entrant)}
+                      >
+                        <KeyRound aria-hidden="true" />
+                        Password
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11"
+                        disabled={locked}
+                        aria-label={`Add a sign-in for ${entrant.name}`}
+                        onClick={() => {
+                          state.clearError();
+                          setAdding(entrant);
+                        }}
+                      >
+                        <KeyRound aria-hidden="true" />
+                        Add sign-in
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </Panel>
       <Dialog open={!!renaming} onOpenChange={(open) => !open && setRenaming(undefined)}>
@@ -385,6 +487,15 @@ export function EntrantsTab({ data, state }: TabProps) {
           if (adding && closingHandle !== null) addSignIn(adding, closingHandle, true);
           setClosingHandle(null);
         }}
+      />
+      <ConfirmDialog
+        returnFocus
+        open={confirmingDelete}
+        onOpenChange={setConfirmingDelete}
+        title={chosen.length === 1 && chosen[0] ? `Delete ${chosen[0].name}?` : `Delete ${chosen.length} entrants?`}
+        description={`This deletes the selected ${chosen.length === 1 ? "entrant and its sign-in" : "entrants and their sign-ins"} permanently.${assignedInChosen > 0 ? ` ${assignedInChosen === 1 ? "One selected entrant is" : `${assignedInChosen} selected entrants are`} assigned to a contest and will be removed from it.` : ""} Entrants with issues stay.`}
+        confirmLabel={chosen.length === 1 ? "Delete entrant" : `Delete ${chosen.length} entrants`}
+        onConfirm={deleteSelected}
       />
       <ConfirmDialog
         returnFocus
